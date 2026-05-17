@@ -21,9 +21,12 @@ class User extends Authenticatable
         'whatsapp',
         'email',
         'role',
+        'subject',         // Matière enseignée (vacataires)
+        'qualite',         // Libellé libre (ex: "Coordonnateur sécurité")
         'matricule',
         'section_id',
         'cycle_id',
+        'classe_id',       // Nouvelle relation
         'image',
         'password',
         'region_id',
@@ -35,7 +38,6 @@ class User extends Authenticatable
         'mother_name',
         'mother_contact',
         'configuration_id',
-
     ];
 
     /**
@@ -48,70 +50,49 @@ class User extends Authenticatable
         'remember_token',
     ];
 
-    /**
-     * Get the attributes that should be cast.
-     *
-     * @return array<string, string>
-     */
     protected function casts(): array
     {
         return [
             'email_verified_at' => 'datetime',
-            'password' => 'hashed',
+            'password'          => 'hashed',
         ];
     }
 
-    /**
-     * Define the relationship with Section.
-     */
     public function section()
     {
         return $this->belongsTo(Section::class, 'section_id');
     }
 
-    /**
-     * Define the relationship with Configuration.
-     */
-    public function configuration()
-    {
-        return $this->belongsTo(Configuration::class, 'configuration_id');
-    }
-
-    /**
-     * Define the relationship with Cycle.
-     */
     public function cycle()
     {
         return $this->belongsTo(Cycle::class, 'cycle_id');
     }
 
-    /**
-     * Define the relationship with Region.
-     */
+    public function classe()
+    {
+        return $this->belongsTo(Classe::class, 'classe_id');
+    }
+
+    public function configuration()
+    {
+        return $this->belongsTo(Configuration::class, 'configuration_id');
+    }
+
     public function region()
     {
         return $this->belongsTo(Region::class, 'region_id');
     }
 
-    /**
-     * Define the relationship with Department.
-     */
     public function department()
     {
         return $this->belongsTo(Department::class, 'department_id');
     }
 
-    /**
-     * Define the relationship with Arrondissement.
-     */
     public function arrondissement()
     {
         return $this->belongsTo(Arrondissement::class, 'arrondissement_id');
     }
 
-    /**
-     * Define the relationship with Support.
-     */
     public function supports()
     {
         return $this->hasMany(Support::class, 'user_id');

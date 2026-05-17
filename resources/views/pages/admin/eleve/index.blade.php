@@ -1,17 +1,18 @@
 <?php
 use function Laravel\Folio\{name, middleware};
 use Livewire\Volt\Component;
-use Livewire\WithFileUploads; // Import du trait nécessaire
+use Livewire\WithFileUploads;
 use App\Models\User;
 use App\Models\Section;
 use App\Models\Cycle;
+use App\Models\Classe;
 use Illuminate\Support\Str;
 
 name('admin.students');
 middleware(['auth', 'verified']);
 
 new class extends Component {
-    use WithFileUploads; // Ajout du trait pour l'upload de fichiers
+    use WithFileUploads;
 
     public $students = [];
     public bool $showAddModal = false;
@@ -28,7 +29,7 @@ new class extends Component {
     public array $formErrors = [];
     public string $sectionError = '';
 
-    // Propriétés du formulaire
+    // Champs du formulaire
     public string $name = '';
     public string $lastname = '';
     public string $contact = '';
@@ -36,42 +37,53 @@ new class extends Component {
     public string $email = '';
     public $section_id = '';
     public $cycle_id = '';
+    public $classe_id = '';
     public string $father_name = '';
     public string $father_contact = '';
     public string $mother_name = '';
     public string $mother_contact = '';
     public string $status = '';
     public $image = null;
+
+    // Listes
     public $sections = [];
     public $cycles = [];
+    public $classes = [];
 
     public function mount()
     {
         $this->loadData();
         $this->loadSections();
         $this->cycles = collect();
+        $this->classes = collect();
     }
 
     public function updated($property, $value)
     {
-        if ($property === 'section_id' && $value) {
+        // Cascade : changer la section -> recharge cycles, vide classe
+        if ($property === 'section_id') {
             $this->loadCycles($value);
             $this->cycle_id = '';
+            $this->classe_id = '';
+            $this->classes = collect();
+        }
+
+        // Cascade : changer le cycle -> recharge classes
+        if ($property === 'cycle_id') {
+            $this->loadClasses($value);
+            $this->classe_id = '';
         }
     }
 
     public function loadData()
     {
         try {
-            $this->students = User::with(['section', 'cycle'])
+            $this->students = User::with(['section', 'cycle', 'classe'])
                 ->where('role', 'student')
                 ->where('status', '!=', 'failed')
                 ->get();
-            logger('Données élèves chargées', [
-                'students_count' => $this->students->count(),
-            ]);
         } catch (\Exception $e) {
-            logger('Erreur loadData: ' . $e->getMessage());
+            logger('Erreur loadData élèves: ' . $e->getMessage());
             $this->students = collect();
             $this->showErrorNotification('Erreur lors du chargement des élèves.');
         }
@@ -84,33 +96,34 @@ new class extends Component {
             if ($this->sections->isEmpty()) {
                 $this->sectionError = 'Aucune section active disponible. Veuillez créer une section avec le statut "Actif".';
             }
-            logger('Sections chargées', [
-                'sections_count' => $this->sections->count(),
-            ]);
         } catch (\Exception $e) {
             logger('Erreur loadSections: ' . $e->getMessage());
             $this->sections = collect();
             $this->sectionError = 'Erreur lors du chargement des sections.';
-            $this->showErrorNotification('Erreur lors du chargement des sections.');
         }
     }
 
     public function loadCycles($sectionId)
     {
         try {
-            if ($sectionId) {
-                $this->cycles = Cycle::where('section_id', $sectionId)->where('status', 'Success')->get();
-            } else {
-                $this->cycles = collect();
-            }
-            logger('Cycles chargés', [
-                'section_id' => $sectionId,
-                'cycles_count' => $this->cycles->count(),
-            ]);
+            $this->cycles = $sectionId
+                ? Cycle::where('section_id', $sectionId)->where('status', 'Success')->get()
+                : collect();
         } catch (\Exception $e) {
             logger('Erreur loadCycles: ' . $e->getMessage());
             $this->cycles = collect();
-            $this->showErrorNotification('Erreur lors du chargement des cycles.');
+        }
+    }
+
+    public function loadClasses($cycleId)
+    {
+        try {
+            $this->classes = $cycleId
+                ? Classe::where('cycle_id', $cycleId)->where('status', 'Success')->get()
+                : collect();
+        } catch (\Exception $e) {
+            logger('Erreur loadClasses: ' . $e->getMessage());
+            $this->classes = collect();
         }
     }
 
@@ -123,34 +136,35 @@ new class extends Component {
         $this->resetForm();
         $this->showAddModal = true;
         $this->formErrors = [];
-        logger('Modal ajouter ouvert');
     }
 
     public function openEditModal($id)
     {
         try {
-            $this->studentElement = User::with(['section', 'cycle'])->findOrFail($id);
-            $this->name = $this->studentElement->name ?? '';
-            $this->lastname = $this->studentElement->lastname ?? '';
-            $this->contact = $this->studentElement->contact ?? '';
-            $this->whatsapp = $this->studentElement->whatsapp ?? '';
-            $this->email = $this->studentElement->email ?? '';
-            $this->section_id = $this->studentElement->section_id ?? '';
-            $this->cycle_id = $this->studentElement->cycle_id ?? '';
-            $this->father_name = $this->studentElement->father_name ?? '';
+            $this->studentElement = User::with(['section', 'cycle', 'classe'])->findOrFail($id);
+            $this->name           = $this->studentElement->name ?? '';
+            $this->lastname       = $this->studentElement->lastname ?? '';
+            $this->contact        = $this->studentElement->contact ?? '';
+            $this->whatsapp       = $this->studentElement->whatsapp ?? '';
+            $this->email          = $this->studentElement->email ?? '';
+            $this->section_id     = $this->studentElement->section_id ?? '';
+            $this->cycle_id       = $this->studentElement->cycle_id ?? '';
+            $this->classe_id      = $this->studentElement->classe_id ?? '';
+            $this->father_name    = $this->studentElement->father_name ?? '';
             $this->father_contact = $this->studentElement->father_contact ?? '';
-            $this->mother_name = $this->studentElement->mother_name ?? '';
+            $this->mother_name    = $this->studentElement->mother_name ?? '';
             $this->mother_contact = $this->studentElement->mother_contact ?? '';
-            $this->status = $this->studentElement->status ?? '';
-            // Note: On ne charge pas l'image existante dans $this->image pour éviter les conflits
+            $this->status         = $this->studentElement->status ?? '';
 
             if ($this->section_id) {
                 $this->loadCycles($this->section_id);
             }
+            if ($this->cycle_id) {
+                $this->loadClasses($this->cycle_id);
+            }
 
             $this->showEditModal = true;
             $this->formErrors = [];
-            logger('Modal édition ouvert pour ID: ' . $id);
         } catch (\Exception $e) {
             logger('Erreur openEditModal: ' . $e->getMessage());
             $this->showErrorNotification('Erreur lors de l\'ouverture du modal d\'édition.');
@@ -160,11 +174,9 @@ new class extends Component {
     public function openDetailsModal($id)
     {
         try {
-            $this->studentElement = User::with(['section', 'cycle'])->findOrFail($id);
+            $this->studentElement = User::with(['section', 'cycle', 'classe'])->findOrFail($id);
             $this->showDetailsModal = true;
-            logger('Modal détails ouvert pour ID: ' . $id);
         } catch (\Exception $e) {
-            logger('Erreur openDetailsModal: ' . $e->getMessage());
             $this->showErrorNotification('Erreur lors de l\'ouverture du modal des détails.');
         }
     }
@@ -174,9 +186,7 @@ new class extends Component {
         try {
             $this->studentElement = User::findOrFail($id);
             $this->showImageModal = true;
-            logger('Modal image ouvert pour ID: ' . $id);
         } catch (\Exception $e) {
-            logger('Erreur openImageModal: ' . $e->getMessage());
             $this->showErrorNotification('Erreur lors de l\'ouverture du modal de l\'image.');
         }
     }
@@ -186,9 +196,7 @@ new class extends Component {
         try {
             $this->studentElement = User::findOrFail($id);
             $this->showActivateModal = true;
-            logger('Modal activation ouvert pour ID: ' . $id);
         } catch (\Exception $e) {
-            logger('Erreur openActivateModal: ' . $e->getMessage());
             $this->showErrorNotification('Erreur lors de l\'ouverture du modal.');
         }
     }
@@ -198,9 +206,7 @@ new class extends Component {
         try {
             $this->studentElement = User::findOrFail($id);
             $this->showDeactivateModal = true;
-            logger('Modal désactivation ouvert pour ID: ' . $id);
         } catch (\Exception $e) {
-            logger('Erreur openDeactivateModal: ' . $e->getMessage());
             $this->showErrorNotification('Erreur lors de l\'ouverture du modal.');
         }
     }
@@ -210,9 +216,7 @@ new class extends Component {
         try {
             $this->studentElement = User::findOrFail($id);
             $this->showDeleteModal = true;
-            logger('Modal suppression ouvert pour ID: ' . $id);
         } catch (\Exception $e) {
-            logger('Erreur openDeleteModal: ' . $e->getMessage());
             $this->showErrorNotification('Erreur lors de l\'ouverture du modal.');
         }
     }
@@ -221,55 +225,50 @@ new class extends Component {
     {
         try {
             $rules = [
-                'name' => 'required|string|max:255',
-                'lastname' => 'nullable|string|max:255',
-                'contact' => 'nullable|string|max:20',
-                'whatsapp' => 'nullable|string|max:20',
-                'email' => 'nullable|email|max:255|unique:users,email',
-                'section_id' => 'required|exists:sections,id',
-                'cycle_id' => 'required|exists:cycles,id',
-                'father_name' => 'nullable|string|max:255',
+                'name'           => 'required|string|max:255',
+                'lastname'       => 'nullable|string|max:255',
+                'contact'        => 'nullable|string|max:20',
+                'whatsapp'       => 'nullable|string|max:20',
+                'email'          => 'nullable|email|max:255|unique:users,email',
+                'section_id'     => 'required|exists:sections,id',
+                'cycle_id'       => 'required|exists:cycles,id',
+                'classe_id'      => 'required|exists:classes,id',
+                'father_name'    => 'nullable|string|max:255',
                 'father_contact' => 'nullable|string|max:20',
-                'mother_name' => 'nullable|string|max:255',
+                'mother_name'    => 'nullable|string|max:255',
                 'mother_contact' => 'nullable|string|max:20',
-                'status' => 'nullable|in:Success,pending',
-                'image' => 'nullable|image|mimes:jpeg,png,jpg,gif|max:2048',
+                'status'         => 'nullable|in:Success,pending',
+                'image'          => 'nullable|image|mimes:jpeg,png,jpg,gif|max:2048',
             ];
 
-            $validated = $this->validate($rules);
+            $this->validate($rules);
 
-            $section = Section::findOrFail($this->section_id);
-            $matricule = $section->code . '-' . str_pad(mt_rand(1, 99999999), 8, '0', STR_PAD_LEFT);
+            // Matricule : prend le code de la classe (PS, CE1, etc.) pour plus de lisibilité
+            $classe = Classe::findOrFail($this->classe_id);
+            $matricule = $classe->code . '-' . str_pad(mt_rand(1, 99999999), 8, '0', STR_PAD_LEFT);
 
             $data = [
-                'name' => $this->name,
-                'lastname' => $this->lastname,
-                'contact' => $this->contact,
-                'whatsapp' => $this->whatsapp,
-                'email' => $this->email,
-                'role' => 'student',
-                'matricule' => $matricule,
-                'section_id' => $this->section_id,
-                'cycle_id' => $this->cycle_id,
-                'father_name' => $this->father_name,
+                'name'           => $this->name,
+                'lastname'       => $this->lastname,
+                'contact'        => $this->contact,
+                'whatsapp'       => $this->whatsapp,
+                'email'          => $this->email,
+                'role'           => 'student',
+                'matricule'      => $matricule,
+                'section_id'     => $this->section_id,
+                'cycle_id'       => $this->cycle_id,
+                'classe_id'      => $this->classe_id,
+                'father_name'    => $this->father_name,
                 'father_contact' => $this->father_contact,
-                'mother_name' => $this->mother_name,
+                'mother_name'    => $this->mother_name,
                 'mother_contact' => $this->mother_contact,
-                'status' => $this->status ?: 'Success',
-                'password' => 'password',
+                'status'         => $this->status ?: 'Success',
+                'password'       => bcrypt('password'),    // Fix : hashage propre
             ];
 
-            // Log avant l'upload
-        logger('Image reçue pour upload : ', [
-            'image_exists' => !empty($this->image),
-            'image_type' => $this->image ? get_class($this->image) : 'null',
-        ]);
-
-        // Gestion de l'upload d'image
-        if ($this->image) {
-            $data['image'] = $this->image->store('students', 'public');
-            logger('Image stockée : ', ['path' => $data['image']]);
-        }
+            if ($this->image) {
+                $data['image'] = $this->image->store('students', 'public');
+            }
 
             User::create($data);
 
@@ -280,8 +279,8 @@ new class extends Component {
         } catch (\Illuminate\Validation\ValidationException $e) {
             $this->formErrors = $e->errors();
         } catch (\Exception $e) {
-            logger('Erreur save: ' . $e->getMessage());
-            $this->showErrorNotification('Erreur lors de la sauvegarde.');
+            logger('Erreur save élève: ' . $e->getMessage());
+            $this->showErrorNotification('Erreur lors de la sauvegarde : ' . $e->getMessage());
         }
     }
 
@@ -289,48 +288,49 @@ new class extends Component {
     {
         try {
             $rules = [
-                'name' => 'required|string|max:255',
-                'lastname' => 'nullable|string|max:255',
-                'contact' => 'nullable|string|max:20',
-                'whatsapp' => 'nullable|string|max:20',
-                'email' => 'nullable|email|max:255|unique:users,email,' . $this->studentElement->id,
-                'section_id' => 'required|exists:sections,id',
-                'cycle_id' => 'required|exists:cycles,id',
-                'father_name' => 'nullable|string|max:255',
+                'name'           => 'required|string|max:255',
+                'lastname'       => 'nullable|string|max:255',
+                'contact'        => 'nullable|string|max:20',
+                'whatsapp'       => 'nullable|string|max:20',
+                'email'          => 'nullable|email|max:255|unique:users,email,' . $this->studentElement->id,
+                'section_id'     => 'required|exists:sections,id',
+                'cycle_id'       => 'required|exists:cycles,id',
+                'classe_id'      => 'required|exists:classes,id',
+                'father_name'    => 'nullable|string|max:255',
                 'father_contact' => 'nullable|string|max:20',
-                'mother_name' => 'nullable|string|max:255',
+                'mother_name'    => 'nullable|string|max:255',
                 'mother_contact' => 'nullable|string|max:20',
-                'status' => 'nullable|in:Success,pending',
-                'image' => 'nullable|image|mimes:jpeg,png,jpg,gif|max:2048',
+                'status'         => 'nullable|in:Success,pending',
+                'image'          => 'nullable|image|mimes:jpeg,png,jpg,gif|max:2048',
             ];
 
-            $validated = $this->validate($rules);
+            $this->validate($rules);
 
             $matricule = $this->studentElement->matricule;
-            if ($this->studentElement->section_id != $this->section_id) {
-                $section = Section::findOrFail($this->section_id);
-                $matricule = $section->code . '-' . str_pad(mt_rand(1, 99999999), 8, '0', STR_PAD_LEFT);
+            // Régénère le matricule si la classe change
+            if ($this->studentElement->classe_id != $this->classe_id) {
+                $classe = Classe::findOrFail($this->classe_id);
+                $matricule = $classe->code . '-' . str_pad(mt_rand(1, 99999999), 8, '0', STR_PAD_LEFT);
             }
 
             $data = [
-                'name' => $this->name,
-                'lastname' => $this->lastname,
-                'contact' => $this->contact,
-                'whatsapp' => $this->whatsapp,
-                'email' => $this->email,
-                'matricule' => $matricule,
-                'section_id' => $this->section_id,
-                'cycle_id' => $this->cycle_id,
-                'father_name' => $this->father_name,
+                'name'           => $this->name,
+                'lastname'       => $this->lastname,
+                'contact'        => $this->contact,
+                'whatsapp'       => $this->whatsapp,
+                'email'          => $this->email,
+                'matricule'      => $matricule,
+                'section_id'     => $this->section_id,
+                'cycle_id'       => $this->cycle_id,
+                'classe_id'      => $this->classe_id,
+                'father_name'    => $this->father_name,
                 'father_contact' => $this->father_contact,
-                'mother_name' => $this->mother_name,
+                'mother_name'    => $this->mother_name,
                 'mother_contact' => $this->mother_contact,
-                'status' => $this->status ?: 'Success',
+                'status'         => $this->status ?: 'Success',
             ];
 
-            // Gestion de l'upload d'image pour la modification
             if ($this->image) {
-                // Supprimer l'ancienne image si elle existe
                 if ($this->studentElement->image && \Storage::disk('public')->exists($this->studentElement->image)) {
                     \Storage::disk('public')->delete($this->studentElement->image);
                 }
@@ -347,7 +347,7 @@ new class extends Component {
         } catch (\Illuminate\Validation\ValidationException $e) {
             $this->formErrors = $e->errors();
         } catch (\Exception $e) {
-            logger('Erreur update: ' . $e->getMessage());
+            logger('Erreur update élève: ' . $e->getMessage());
             $this->showErrorNotification('Erreur lors de la mise à jour.');
         }
     }
@@ -355,13 +355,11 @@ new class extends Component {
     public function activate($id)
     {
         try {
-            $student = User::findOrFail($id);
-            $student->update(['status' => 'Success']);
+            User::findOrFail($id)->update(['status' => 'Success']);
             $this->closeModal();
             $this->loadData();
             $this->showSuccessNotification('Élève activé avec succès !');
         } catch (\Exception $e) {
-            logger('Erreur activate: ' . $e->getMessage());
             $this->showErrorNotification('Erreur lors de l\'activation.');
         }
     }
@@ -369,13 +367,11 @@ new class extends Component {
     public function deactivate($id)
     {
         try {
-            $student = User::findOrFail($id);
-            $student->update(['status' => 'pending']);
+            User::findOrFail($id)->update(['status' => 'pending']);
             $this->closeModal();
             $this->loadData();
             $this->showSuccessNotification('Élève désactivé avec succès !');
         } catch (\Exception $e) {
-            logger('Erreur deactivate: ' . $e->getMessage());
             $this->showErrorNotification('Erreur lors de la désactivation.');
         }
     }
@@ -383,13 +379,11 @@ new class extends Component {
     public function delete($id)
     {
         try {
-            $student = User::findOrFail($id);
-            $student->update(['status' => 'failed']);
+            User::findOrFail($id)->update(['status' => 'failed']);
             $this->closeModal();
             $this->loadData();
             $this->showSuccessNotification('Élève supprimé avec succès !');
         } catch (\Exception $e) {
-            logger('Erreur delete: ' . $e->getMessage());
             $this->showErrorNotification('Erreur lors de la suppression.');
         }
     }
@@ -416,6 +410,7 @@ new class extends Component {
         $this->email = '';
         $this->section_id = '';
         $this->cycle_id = '';
+        $this->classe_id = '';
         $this->father_name = '';
         $this->father_contact = '';
         $this->mother_name = '';
@@ -424,6 +419,7 @@ new class extends Component {
         $this->image = null;
         $this->formErrors = [];
         $this->cycles = collect();
+        $this->classes = collect();
     }
 
     private function showSuccessNotification($message)
@@ -446,8 +442,7 @@ new class extends Component {
         <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
             <!-- Header -->
             <header class="mb-12 text-center">
-                <h1
-                    class="text-4xl font-bold text-gray-900 bg-gradient-to-r from-indigo-600 to-purple-600 bg-clip-text text-transparent tracking-tight">
+                <h1 class="text-4xl font-bold text-gray-900 bg-gradient-to-r from-indigo-600 to-purple-600 bg-clip-text text-transparent tracking-tight">
                     Gestion des Élèves
                 </h1>
                 <p class="mt-3 text-base text-gray-600">Créez, modifiez, activez, désactivez ou supprimez des élèves</p>
@@ -497,6 +492,7 @@ new class extends Component {
                                     <th class="p-4 text-sm font-medium text-gray-600">Matricule</th>
                                     <th class="p-4 text-sm font-medium text-gray-600">Section</th>
                                     <th class="p-4 text-sm font-medium text-gray-600">Cycle</th>
+                                    <th class="p-4 text-sm font-medium text-gray-600">Classe</th>
                                     <th class="p-4 text-sm font-medium text-gray-600">Statut</th>
                                     <th class="p-4 text-sm font-medium text-gray-600">Image</th>
                                     <th class="p-4 text-sm font-medium text-gray-600">Actions</th>
@@ -509,9 +505,9 @@ new class extends Component {
                                         <td class="p-4">{{ $student->matricule ?? 'Non défini' }}</td>
                                         <td class="p-4">{{ $student->section ? $student->section->name : 'Non défini' }}</td>
                                         <td class="p-4">{{ $student->cycle ? $student->cycle->name : 'Non défini' }}</td>
+                                        <td class="p-4">{{ $student->classe ? $student->classe->name : 'Non défini' }}</td>
                                         <td class="p-4">
-                                            <span
-                                                class="inline-block px-3 py-1 text-xs font-medium rounded-full
+                                            <span class="inline-block px-3 py-1 text-xs font-medium rounded-full
                                                 {{ $student->status === 'Success' ? 'bg-green-100 text-green-800' : 'bg-yellow-100 text-yellow-800' }}">
                                                 {{ $student->status === 'Success' ? 'Actif' : 'En attente' }}
                                             </span>
@@ -614,18 +610,27 @@ new class extends Component {
                                         class="mt-2 w-full p-3 border border-gray-300 rounded-xl focus:ring-2 focus:ring-indigo-500">
                                         <option value="">Sélectionner une section</option>
                                         @foreach ($sections as $section)
-                                            <option value="{{ $section->id }}">{{ $section->name }}
-                                                ({{ $section->abbreviation }})</option>
+                                            <option value="{{ $section->id }}">{{ $section->name }} ({{ $section->abbreviation }})</option>
                                         @endforeach
                                     </select>
                                 </div>
                                 <div>
                                     <label class="block text-sm font-medium text-gray-700">Cycle</label>
-                                    <select wire:model="cycle_id" required
+                                    <select wire:model.live="cycle_id" required
                                         class="mt-2 w-full p-3 border border-gray-300 rounded-xl focus:ring-2 focus:ring-indigo-500">
                                         <option value="">Sélectionner un cycle</option>
                                         @foreach ($cycles as $cycle)
                                             <option value="{{ $cycle->id }}">{{ $cycle->name }}</option>
+                                        @endforeach
+                                    </select>
+                                </div>
+                                <div>
+                                    <label class="block text-sm font-medium text-gray-700">Classe</label>
+                                    <select wire:model="classe_id" required
+                                        class="mt-2 w-full p-3 border border-gray-300 rounded-xl focus:ring-2 focus:ring-indigo-500">
+                                        <option value="">Sélectionner une classe</option>
+                                        @foreach ($classes as $classe)
+                                            <option value="{{ $classe->id }}">{{ $classe->name }} ({{ $classe->code }})</option>
                                         @endforeach
                                     </select>
                                 </div>
@@ -672,12 +677,10 @@ new class extends Component {
                             </div>
 
                             <div class="mt-8 flex justify-end space-x-4">
-                                <button type="submit"
-                                    class="bg-indigo-600 text-white py-3 px-6 rounded-xl hover:bg-indigo-700">
+                                <button type="submit" class="bg-indigo-600 text-white py-3 px-6 rounded-xl hover:bg-indigo-700">
                                     Ajouter
                                 </button>
-                                <button type="button" wire:click="closeModal"
-                                    class="bg-gray-500 text-white py-3 px-6 rounded-xl hover:bg-gray-600">
+                                <button type="button" wire:click="closeModal" class="bg-gray-500 text-white py-3 px-6 rounded-xl hover:bg-gray-600">
                                     Annuler
                                 </button>
                             </div>
@@ -714,7 +717,7 @@ new class extends Component {
                                 </div>
                                 <div>
                                     <label class="block text-sm font-medium text-gray-700">Prénom</label>
-                                    <input type="text" wire:model="lastname" 
+                                    <input type="text" wire:model="lastname"
                                         class="mt-2 w-full p-3 border border-gray-300 rounded-xl focus:ring-2 focus:ring-indigo-500">
                                 </div>
                                 <div>
@@ -738,18 +741,27 @@ new class extends Component {
                                         class="mt-2 w-full p-3 border border-gray-300 rounded-xl focus:ring-2 focus:ring-indigo-500">
                                         <option value="">Sélectionner une section</option>
                                         @foreach ($sections as $section)
-                                            <option value="{{ $section->id }}">{{ $section->name }}
-                                                ({{ $section->abbreviation }})</option>
+                                            <option value="{{ $section->id }}">{{ $section->name }} ({{ $section->abbreviation }})</option>
                                         @endforeach
                                     </select>
                                 </div>
                                 <div>
                                     <label class="block text-sm font-medium text-gray-700">Cycle</label>
-                                    <select wire:model="cycle_id" required
+                                    <select wire:model.live="cycle_id" required
                                         class="mt-2 w-full p-3 border border-gray-300 rounded-xl focus:ring-2 focus:ring-indigo-500">
                                         <option value="">Sélectionner un cycle</option>
                                         @foreach ($cycles as $cycle)
                                             <option value="{{ $cycle->id }}">{{ $cycle->name }}</option>
+                                        @endforeach
+                                    </select>
+                                </div>
+                                <div>
+                                    <label class="block text-sm font-medium text-gray-700">Classe</label>
+                                    <select wire:model="classe_id" required
+                                        class="mt-2 w-full p-3 border border-gray-300 rounded-xl focus:ring-2 focus:ring-indigo-500">
+                                        <option value="">Sélectionner une classe</option>
+                                        @foreach ($classes as $classe)
+                                            <option value="{{ $classe->id }}">{{ $classe->name }} ({{ $classe->code }})</option>
                                         @endforeach
                                     </select>
                                 </div>
@@ -805,12 +817,10 @@ new class extends Component {
                             </div>
 
                             <div class="mt-8 flex justify-end space-x-4">
-                                <button type="submit"
-                                    class="bg-indigo-600 text-white py-3 px-6 rounded-xl hover:bg-indigo-700">
+                                <button type="submit" class="bg-indigo-600 text-white py-3 px-6 rounded-xl hover:bg-indigo-700">
                                     Mettre à jour
                                 </button>
-                                <button type="button" wire:click="closeModal"
-                                    class="bg-gray-500 text-white py-3 px-6 rounded-xl hover:bg-gray-600">
+                                <button type="button" wire:click="closeModal" class="bg-gray-500 text-white py-3 px-6 rounded-xl hover:bg-gray-600">
                                     Annuler
                                 </button>
                             </div>
@@ -826,7 +836,6 @@ new class extends Component {
                         <h2 class="text-3xl font-bold text-gray-800 mb-6">Détails de l'Élève</h2>
 
                         <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
-                            <!-- Colonne Image -->
                             <div class="flex flex-col items-center">
                                 @if ($studentElement->image)
                                     <img src="{{ asset('storage/' . $studentElement->image) }}" alt="Photo de l'élève"
@@ -842,15 +851,15 @@ new class extends Component {
                                 <p class="text-gray-600 text-center">{{ $studentElement->matricule ?? 'Matricule non défini' }}</p>
                             </div>
 
-                            <!-- Colonne Informations personnelles -->
                             <div>
-                                <h4 class="text-lg font-semibold text-gray-800 mb-4">Informations personnelles</h4>
+                                <h4 class="text-lg font-semibold text-gray-800 mb-4">Informations scolaires</h4>
                                 <div class="space-y-3">
                                     <p><strong>Contact :</strong> {{ $studentElement->contact ?? 'Non défini' }}</p>
                                     <p><strong>WhatsApp :</strong> {{ $studentElement->whatsapp ?? 'Non défini' }}</p>
                                     <p><strong>Email :</strong> {{ $studentElement->email ?? 'Non défini' }}</p>
                                     <p><strong>Section :</strong> {{ $studentElement->section ? $studentElement->section->name : 'Non défini' }}</p>
                                     <p><strong>Cycle :</strong> {{ $studentElement->cycle ? $studentElement->cycle->name : 'Non défini' }}</p>
+                                    <p><strong>Classe :</strong> {{ $studentElement->classe ? $studentElement->classe->name : 'Non défini' }}</p>
                                     <p><strong>Statut :</strong>
                                         <span class="inline-block px-2 py-1 text-xs font-medium rounded-full {{ $studentElement->status === 'Success' ? 'bg-green-100 text-green-800' : 'bg-yellow-100 text-yellow-800' }}">
                                             {{ $studentElement->status === 'Success' ? 'Actif' : 'En attente' }}
@@ -859,25 +868,19 @@ new class extends Component {
                                 </div>
                             </div>
 
-                            <!-- Colonne Informations famille -->
                             <div>
                                 <h4 class="text-lg font-semibold text-gray-800 mb-4">Informations famille</h4>
                                 <div class="space-y-3">
-                                    <div>
-                                        <p><strong>Nom du père :</strong> {{ $studentElement->father_name ?? 'Non défini' }}</p>
-                                        <p><strong>Contact du père :</strong> {{ $studentElement->father_contact ?? 'Non défini' }}</p>
-                                    </div>
-                                    <div class="pt-2">
-                                        <p><strong>Nom de la mère :</strong> {{ $studentElement->mother_name ?? 'Non défini' }}</p>
-                                        <p><strong>Contact de la mère :</strong> {{ $studentElement->mother_contact ?? 'Non défini' }}</p>
-                                    </div>
+                                    <p><strong>Nom du père :</strong> {{ $studentElement->father_name ?? 'Non défini' }}</p>
+                                    <p><strong>Contact du père :</strong> {{ $studentElement->father_contact ?? 'Non défini' }}</p>
+                                    <p class="pt-2"><strong>Nom de la mère :</strong> {{ $studentElement->mother_name ?? 'Non défini' }}</p>
+                                    <p><strong>Contact de la mère :</strong> {{ $studentElement->mother_contact ?? 'Non défini' }}</p>
                                 </div>
                             </div>
                         </div>
 
                         <div class="mt-8 flex justify-end">
-                            <button type="button" wire:click="closeModal"
-                                class="bg-gray-500 text-white py-3 px-6 rounded-xl hover:bg-gray-600">
+                            <button type="button" wire:click="closeModal" class="bg-gray-500 text-white py-3 px-6 rounded-xl hover:bg-gray-600">
                                 Fermer
                             </button>
                         </div>
@@ -897,8 +900,7 @@ new class extends Component {
                                 class="max-w-full max-h-96 object-contain rounded-lg shadow-lg">
                         </div>
                         <div class="mt-6 flex justify-center">
-                            <button type="button" wire:click="closeModal"
-                                class="bg-gray-500 text-white py-2 px-6 rounded-xl hover:bg-gray-600">
+                            <button type="button" wire:click="closeModal" class="bg-gray-500 text-white py-2 px-6 rounded-xl hover:bg-gray-600">
                                 Fermer
                             </button>
                         </div>
@@ -911,17 +913,10 @@ new class extends Component {
                 <div class="fixed inset-0 bg-gray-900 bg-opacity-60 flex items-center justify-center z-50">
                     <div class="bg-white rounded-2xl p-6 w-full max-w-md shadow-2xl">
                         <h3 class="text-xl font-semibold text-gray-800 mb-4">Activer l'élève</h3>
-                        <p class="mb-6 text-gray-600">Voulez-vous activer l'élève "{{ $studentElement->name }}
-                            {{ $studentElement->lastname }}" ?</p>
+                        <p class="mb-6 text-gray-600">Voulez-vous activer l'élève "{{ $studentElement->name }} {{ $studentElement->lastname }}" ?</p>
                         <div class="flex justify-end space-x-4">
-                            <button type="button" wire:click="activate({{ $studentElement->id }})"
-                                class="bg-green-600 text-white py-2 px-4 rounded-xl hover:bg-green-700">
-                                Oui
-                            </button>
-                            <button type="button" wire:click="closeModal"
-                                class="bg-gray-500 text-white py-2 px-4 rounded-xl hover:bg-gray-600">
-                                Annuler
-                            </button>
+                            <button type="button" wire:click="activate({{ $studentElement->id }})" class="bg-green-600 text-white py-2 px-4 rounded-xl hover:bg-green-700">Oui</button>
+                            <button type="button" wire:click="closeModal" class="bg-gray-500 text-white py-2 px-4 rounded-xl hover:bg-gray-600">Annuler</button>
                         </div>
                     </div>
                 </div>
@@ -932,17 +927,10 @@ new class extends Component {
                 <div class="fixed inset-0 bg-gray-900 bg-opacity-60 flex items-center justify-center z-50">
                     <div class="bg-white rounded-2xl p-6 w-full max-w-md shadow-2xl">
                         <h3 class="text-xl font-semibold text-gray-800 mb-4">Désactiver l'élève</h3>
-                        <p class="mb-6 text-gray-600">Voulez-vous désactiver l'élève "{{ $studentElement->name }}
-                            {{ $studentElement->lastname }}" ?</p>
+                        <p class="mb-6 text-gray-600">Voulez-vous désactiver l'élève "{{ $studentElement->name }} {{ $studentElement->lastname }}" ?</p>
                         <div class="flex justify-end space-x-4">
-                            <button type="button" wire:click="deactivate({{ $studentElement->id }})"
-                                class="bg-yellow-600 text-white py-2 px-4 rounded-xl hover:bg-yellow-700">
-                                Oui
-                            </button>
-                            <button type="button" wire:click="closeModal"
-                                class="bg-gray-500 text-white py-2 px-4 rounded-xl hover:bg-gray-600">
-                                Annuler
-                            </button>
+                            <button type="button" wire:click="deactivate({{ $studentElement->id }})" class="bg-yellow-600 text-white py-2 px-4 rounded-xl hover:bg-yellow-700">Oui</button>
+                            <button type="button" wire:click="closeModal" class="bg-gray-500 text-white py-2 px-4 rounded-xl hover:bg-gray-600">Annuler</button>
                         </div>
                     </div>
                 </div>
@@ -953,17 +941,10 @@ new class extends Component {
                 <div class="fixed inset-0 bg-gray-900 bg-opacity-60 flex items-center justify-center z-50">
                     <div class="bg-white rounded-2xl p-6 w-full max-w-md shadow-2xl">
                         <h3 class="text-xl font-semibold text-gray-800 mb-4">Supprimer l'élève</h3>
-                        <p class="mb-6 text-gray-600">Voulez-vous supprimer l'élève "{{ $studentElement->name }}
-                            {{ $studentElement->lastname }}" ? Cette action est irréversible.</p>
+                        <p class="mb-6 text-gray-600">Voulez-vous supprimer l'élève "{{ $studentElement->name }} {{ $studentElement->lastname }}" ? Cette action est irréversible.</p>
                         <div class="flex justify-end space-x-4">
-                            <button type="button" wire:click="delete({{ $studentElement->id }})"
-                                class="bg-red-600 text-white py-2 px-4 rounded-xl hover:bg-red-700">
-                                Oui
-                            </button>
-                            <button type="button" wire:click="closeModal"
-                                class="bg-gray-500 text-white py-2 px-4 rounded-xl hover:bg-gray-600">
-                                Annuler
-                            </button>
+                            <button type="button" wire:click="delete({{ $studentElement->id }})" class="bg-red-600 text-white py-2 px-4 rounded-xl hover:bg-red-700">Oui</button>
+                            <button type="button" wire:click="closeModal" class="bg-gray-500 text-white py-2 px-4 rounded-xl hover:bg-gray-600">Annuler</button>
                         </div>
                     </div>
                 </div>
@@ -971,11 +952,9 @@ new class extends Component {
 
             <!-- Notification -->
             @if ($showNotification)
-                <div class="fixed top-6 right-6 z-50 max-w-sm w-full" x-data="{ show: true }" x-init="setTimeout(() => { show = false;
-                    $wire.set('showNotification', false); }, 3000)"
-                    x-show="show">
-                    <div
-                        class="{{ $notificationType === 'success' ? 'bg-green-100 text-green-800 border-green-500' : 'bg-red-100 text-red-800 border-red-500' }} p-4 rounded-xl shadow-md border-l-4">
+                <div class="fixed top-6 right-6 z-50 max-w-sm w-full" x-data="{ show: true }"
+                    x-init="setTimeout(() => { show = false; $wire.set('showNotification', false); }, 3000)" x-show="show">
+                    <div class="{{ $notificationType === 'success' ? 'bg-green-100 text-green-800 border-green-500' : 'bg-red-100 text-red-800 border-red-500' }} p-4 rounded-xl shadow-md border-l-4">
                         {{ $notificationMessage }}
                     </div>
                 </div>

@@ -10,7 +10,7 @@ class Cycle extends Model
         'name',
         'section_id',
         'file',
-        'status'
+        'status',
     ];
 
     protected $casts = [
@@ -19,9 +19,13 @@ class Cycle extends Model
 
     public $timestamps = true;
 
-    // Ajout de la relation manquante
     public function section()
     {
         return $this->belongsTo(Section::class, 'section_id');
+    }
+
+    public function classes()
+    {
+        return $this->hasMany(Classe::class, 'cycle_id');
     }
 }
